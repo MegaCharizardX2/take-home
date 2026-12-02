@@ -15,7 +15,7 @@ terraform {
     # This version supports Entra-authenticated inline Queue Analytics logging.
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = "= 4.81.0"
+      version = "5.15.0"
     }
     azapi = {
       source  = "Azure/azapi"
