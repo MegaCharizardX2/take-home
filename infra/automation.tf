@@ -20,6 +20,10 @@ resource "azurerm_automation_runtime_environment" "power" {
   runtime_version          = "7.4"
   runtime_default_packages = { az = "12.3.0" } # Azure stores the key in lowercase; "Az" forced a replace.
   tags                     = local.tags
+  # azurerm 4.81 marks this resource's tags ForceNew, and Azure refuses to
+  # delete a runtime environment that runbooks still use. A tag-only change
+  # (such as re-dating "expires") must not try to replace it.
+  lifecycle { ignore_changes = [tags] }
 }
 
 locals {

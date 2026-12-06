@@ -8,6 +8,10 @@ updates:
     directory: "/infra"
     schedule:
       interval: weekly
+    ignore:
+      # azurerm 5.x is a breaking major (renamed arguments); stay on 4.x for the exercise.
+      - dependency-name: "hashicorp/azurerm"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "gomod"
     directory: "/tasky"
     schedule:
