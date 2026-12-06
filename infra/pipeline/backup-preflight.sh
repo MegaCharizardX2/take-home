@@ -25,16 +25,23 @@ if grep -Fxq 'azurerm_storage_account.backup' <<<"$resources"; then
         echo 'The backup key and its id-backup-cmk grant must exist before the CMK switch.' >&2
         exit 1
     fi
-    # A completed Outpost apply records backup_stage. A partially applied step A
-    # may already have closed storage before the new output was saved.
-    private_first=$(terraform -chdir=infra show -json | jq -r '
-        .values as $state |
-        [$state.root_module.resources[] | select(.address == "azurerm_storage_account.backup")] |
-        if length != 1 then error("Missing backup account state") else .[0].values end |
-        if (.public_network_access_enabled | type) != "boolean" then error("Missing storage network state") else . end |
-        ($state.outputs.backup_stage.value != "outpost" and
-         .public_network_access_enabled == true and
-         ((.customer_managed_key // []) | length) == 0)')
+    # Decide from the LIVE account, not from Terraform outputs or saved state.
+    # backup_stage depends on a variable alone, so a failed apply can save
+    # "outpost" before the storage update runs; and a timed-out update can leave
+    # Azure changed while state is stale. plan_gate.py judges the refreshed
+    # "before" values, so the preflight must read the same live truth.
+    account=$(terraform -chdir=infra show -json | jq -r '
+        [.values.root_module.resources[] | select(.address == "azurerm_storage_account.backup")] |
+        if length != 1 then error("Missing backup account state") else .[0].values.name end')
+    [[ $account =~ ^stoutpost[0-9a-f]{10}$ ]] || { echo 'Invalid backup account in state.' >&2; exit 1; }
+    live=$(az storage account show -g takehome-rg -n "$account" \
+        --query '[publicNetworkAccess, encryption.keySource]' -o tsv --only-show-errors | tr '\t\n' '  ')
+    read -r network key_source <<<"$live"
+    case "$network/$key_source" in
+        Enabled/Microsoft.Storage|None/Microsoft.Storage) private_first=true ;;  # step A: still public, no CMK
+        Disabled/Microsoft.Storage|Disabled/Microsoft.Keyvault|Enabled/Microsoft.Keyvault|None/Microsoft.Keyvault) private_first=false ;;
+        *) echo 'Could not read the live backup storage settings.' >&2; exit 1 ;;
+    esac
     case "$private_first" in
         true|false) ;;
         *) echo 'Could not identify the backup storage step.' >&2; exit 1 ;;
