@@ -35,12 +35,14 @@ if grep -Fxq 'azurerm_storage_account.backup' <<<"$resources"; then
         if length != 1 then error("Missing backup account state") else .[0].values.name end')
     [[ $account =~ ^stoutpost[0-9a-f]{10}$ ]] || { echo 'Invalid backup account in state.' >&2; exit 1; }
     live=$(az storage account show -g takehome-rg -n "$account" \
-        --query '[publicNetworkAccess, encryption.keySource]' -o tsv --only-show-errors | tr '\t\n' '  ')
+        --query '[publicNetworkAccess, encryption.keySource]' -o tsv --only-show-errors | tr '\t\n' '  ' | tr '[:upper:]' '[:lower:]')
     read -r network key_source <<<"$live"
     case "$network/$key_source" in
-        Enabled/Microsoft.Storage|None/Microsoft.Storage) private_first=true ;;  # step A: still public, no CMK
-        Disabled/Microsoft.Storage|Disabled/Microsoft.Keyvault|Enabled/Microsoft.Keyvault|None/Microsoft.Keyvault) private_first=false ;;
-        *) echo 'Could not read the live backup storage settings.' >&2; exit 1 ;;
+        enabled/microsoft.storage|none/microsoft.storage) private_first=true ;;  # step A: still public, no CMK
+        disabled/microsoft.storage|disabled/microsoft.keyvault|enabled/microsoft.keyvault|none/microsoft.keyvault) private_first=false ;;
+        # Any other value (e.g. a network security perimeter mode) is outside this lab's design:
+        # stop and inspect rather than guess a step.
+        *) echo 'Unsupported or unreadable live backup storage settings; inspect the account before retrying.' >&2; exit 1 ;;
     esac
     case "$private_first" in
         true|false) ;;

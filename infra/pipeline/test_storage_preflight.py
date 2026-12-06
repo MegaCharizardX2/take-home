@@ -41,6 +41,7 @@ class BackupPreflight(unittest.TestCase):
                 (True, "Disabled", "Microsoft.Storage", "outpost", "false"),
                 (True, "Disabled", "Microsoft.Keyvault", "outpost", "false"), # done: B keeps the CMK
                 (True, "Enabled", "Microsoft.Keyvault", None, "false"),       # never remove an existing CMK
+                (True, "Disabled", "Microsoft.KeyVault", None, "false"),      # key-source casing varies
                 (False, None, None, None, "false"),                           # fresh account
             ):
                 with self.subTest(existing=existing, network=network, key=key, stage=stage):

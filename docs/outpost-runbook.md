@@ -24,7 +24,7 @@ Use this runbook when the Owner resumes the lab. The Outpost branch retires the 
 | 4 | Same workflow, `backup-now`, after the container-scoped role change propagates. | The daily backup succeeds over the private endpoint with the restricted VM identity. |
 | 5 | **Pipeline 1 cluster setup**, `mode=outpost`. | Save the allowed and denied decisions for the same pod UID. The workflow records revocation, rotates the web pods off the projected token and closes their API egress. If a later step fails, retain the first run's partial proof. |
 | 6 | **Pipeline 2 release**. | Verify the scanned digest, web-node placement and token-free rollout. An inconclusive credential check on an old token-bearing pod blocks this release. |
-| 7 | **Pipeline 1 cluster setup**, `mode=reader`. | Retain the validated archive count, newest backup name, its SHA-256 and the Blob private endpoint address from the reader. Compare the archive with step 4. The reader validates the newest archive, so confirm its name matches step 4's run (no timer backup in between). |
+| 7 | **Pipeline 1 cluster setup**, `mode=reader`. | Retain the validated archive count, newest backup name, its SHA-256 and the Blob private endpoint address from the reader. Compare the archive with step 4. The reader validates the newest archive. Archive names start with their UTC run time, so confirm the newest one is from step 4's run time and not from a 10:00 UTC timer run. |
 | 8 | **Pipeline 1 - Outpost VM and evidence**, `step=report`. | Save the after table beside the before table. Require all ten controls to pass, including customer-managed encryption, denial of anonymous listing, runner-to-API isolation and removal of exemption-write permission. |
 
 ## Recovery
