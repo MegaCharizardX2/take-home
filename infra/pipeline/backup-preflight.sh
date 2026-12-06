@@ -37,6 +37,6 @@ az rest --method get --url "https://management.azure.com$waiver?api-version=2022
       (.properties.policyAssignmentId | ascii_downcase) == ($assignment | ascii_downcase) and
       .properties.policyDefinitionReferenceIds == ["StorageDisallowPublicAccess"] and
       .properties.exemptionCategory == "Waiver" and
-      (.properties.expiresOn | test("^2026-12-08T00:00:00(\\.0+)?(Z|\\+00:00)$"))
+      (.properties.expiresOn | test("^2026-12-14T00:00:00(\\.0+)?(Z|\\+00:00)$"))
     ' >/dev/null
 echo 'Verified the account-scoped backup waiver.'

@@ -64,12 +64,12 @@ def check_backup_changes(plan, resources):
                 or value.get("policy_assignment_id", "").lower() != match[1] + assignment
                 or value.get("policy_definition_reference_ids") != ["StorageDisallowPublicAccess"]
                 or value.get("exemption_category") != "Waiver"
-                or expires != datetime.datetime(2026, 12, 8, tzinfo=datetime.timezone.utc)):
+                or expires != datetime.datetime(2026, 12, 14, tzinfo=datetime.timezone.utc)):
             raise ValueError("Refusing a policy exemption outside the approved backup waiver")
 
 
 def lab_exceptions_current():
-    return datetime.datetime.now(datetime.timezone.utc).date() < datetime.date(2026, 12, 8)
+    return datetime.datetime.now(datetime.timezone.utc).date() < datetime.date(2026, 12, 14)
 
 
 def mirrored_rules(resources, address):

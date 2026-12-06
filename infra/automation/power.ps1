@@ -20,10 +20,15 @@ function Read-Resource([string]$Path) {
 $aksVersion = '2025-10-01'
 $vmVersion = '2024-11-01'
 function Read-Cluster { Read-Resource "$($ClusterId)?api-version=$aksVersion" }
-function Get-VmPower {
+function Get-VmPower([switch]$AllowMissing) {
     $view = Read-Resource "$VmId/instanceView?api-version=$vmVersion"
     $state = @($view.statuses | Where-Object { $_.code -like 'PowerState/*' })
-    if ($state.Count -ne 1) { throw 'VM power state is unavailable' }
+    if ($state.Count -ne 1) {
+        # A VM that is starting can briefly report no power state. While
+        # waiting, treat that as "not there yet" instead of failing the job.
+        if ($AllowMissing) { return $null }
+        throw 'VM power state is unavailable'
+    }
     return $state[0].code
 }
 function Send-Action([string]$Path) {
@@ -56,7 +61,7 @@ function Set-VmPower([string]$Target, [string]$Action) {
         throw "VM already has a power operation in progress ($state)"
     }
     Send-Action "$VmId/$($Action)?api-version=$vmVersion"
-    Wait-For { (Get-VmPower) -eq $Target } "VM $Target"
+    Wait-For { (Get-VmPower -AllowMissing) -eq $Target } "VM $Target"
 }
 
 $cluster = Read-Cluster

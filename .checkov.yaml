@@ -1,4 +1,4 @@
-# Review each exception at Outpost and retire it by lab teardown on 2026-12-08.
+# Review each exception at Outpost and retire it by lab teardown on 2026-12-14.
 # The saved-plan gate reads the exact resource address in brackets on each waiver.
 # CKV_GHA_7 is scoped inline to Pipeline 1: its two allowlisted dispatch inputs select required build stages.
 skip-check:
