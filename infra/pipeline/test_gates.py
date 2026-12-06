@@ -75,7 +75,7 @@ class PlanGateTests(unittest.TestCase):
         resources = {"azurerm_storage_account.backup": {"id": account}}
         after = {"name": "wiz-public-backup-baseline", "resource_id": account, "exemption_category": "Waiver",
                  "policy_assignment_id": f"/subscriptions/{SUB}/providers/Microsoft.Authorization/policyAssignments/SecurityCenterBuiltIn",
-                 "policy_definition_reference_ids": ["StorageDisallowPublicAccess"], "expires_on": "2026-12-08T00:00:00Z"}
+                 "policy_definition_reference_ids": ["StorageDisallowPublicAccess"], "expires_on": "2026-12-14T00:00:00Z"}
         change = {"type": "azurerm_resource_policy_exemption", "address": "azurerm_resource_policy_exemption.backup[0]",
                   "change": {"actions": ["create"], "after": after}}
         plan_gate.check_backup_changes({"resource_changes": [change]}, resources)

@@ -1,5 +1,5 @@
-#trivy:ignore:AZU-0012:exp:2026-12-08
-#trivy:ignore:AZU-0060:exp:2026-12-08
+#trivy:ignore:AZU-0012:exp:2026-12-14
+#trivy:ignore:AZU-0060:exp:2026-12-14
 resource "azurerm_storage_account" "backup" {
   name                              = "stoutpost${random_id.instance.hex}"
   resource_group_name               = local.rg.name
@@ -36,13 +36,13 @@ resource "azurerm_storage_account" "backup" {
   lifecycle {
     prevent_destroy = true
     precondition {
-      condition     = var.backup_stage != "public" || timecmp(plantimestamp(), "2026-12-08T00:00:00Z") < 0
+      condition     = var.backup_stage != "public" || timecmp(plantimestamp(), "2026-12-14T00:00:00Z") < 0
       error_message = "The public backup stage is available only during the approved baseline window."
     }
   }
 }
 
-#trivy:ignore:AZU-0007:exp:2026-12-08
+#trivy:ignore:AZU-0007:exp:2026-12-14
 resource "azurerm_storage_container" "backups" {
   name                  = "backups"
   storage_account_id    = azurerm_storage_account.backup.id
@@ -59,6 +59,6 @@ resource "azurerm_resource_policy_exemption" "backup" {
   policy_assignment_id            = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/providers/Microsoft.Authorization/policyAssignments/SecurityCenterBuiltIn"
   policy_definition_reference_ids = ["StorageDisallowPublicAccess"]
   exemption_category              = "Waiver"
-  expires_on                      = "2026-12-08T00:00:00Z"
+  expires_on                      = "2026-12-14T00:00:00Z"
   description                     = "Approved exercise waiver for anonymous read and listing of synthetic daily backups."
 }

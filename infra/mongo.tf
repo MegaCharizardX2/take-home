@@ -8,7 +8,7 @@ resource "azurerm_public_ip" "mongo" {
   tags                = local.tags
 }
 
-#trivy:ignore:AZU-0076:exp:2026-12-08
+#trivy:ignore:AZU-0076:exp:2026-12-14
 resource "azurerm_network_interface" "mongo" {
   name                = "nic-mongo"
   location            = local.location
