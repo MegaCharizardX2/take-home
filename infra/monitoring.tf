@@ -90,6 +90,10 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "lab" {
       | where tostring(ObjectRef.apiGroup) == "rbac.authorization.k8s.io" and tostring(ObjectRef.resource) == "clusterrolebindings"
       | where Verb in ("create", "update", "patch", "delete", "deletecollection")
       | where toint(ResponseStatus.code) between (200 .. 299) and RequestUri !contains "dryRun=All"
+      // AKS's own control plane reconciles its bindings every 1-2 minutes and
+      // creates one per az aks command invoke. Commands run through that pod
+      // still show as system:serviceaccount:aks-command:*, so they still alert.
+      | where tostring(User.username) != "aksService"
       | project TimeGenerated, Actor=tostring(User.username), Verb, Binding=tostring(ObjectRef.name), AuditId
     KQL
     power    = <<-KQL
@@ -113,7 +117,10 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "lab" {
   scopes               = [azurerm_log_analytics_workspace.lab.id]
   evaluation_frequency = "PT5M"
   window_duration      = "PT15M"
-  severity             = 2
+  # The 15-minute window overlaps three evaluations, so one event would notify
+  # three times. Notify once per window; the alert itself still fires.
+  mute_actions_after_alert_duration = "PT15M"
+  severity                          = 2
   # A fresh workspace creates the tables only after the first matching event.
   skip_query_validation = true
   criteria {
