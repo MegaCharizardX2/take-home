@@ -37,6 +37,10 @@ az rest --method get --url "https://management.azure.com$waiver?api-version=2022
       (.properties.policyAssignmentId | ascii_downcase) == ($assignment | ascii_downcase) and
       .properties.policyDefinitionReferenceIds == ["StorageDisallowPublicAccess"] and
       .properties.exemptionCategory == "Waiver" and
-      (.properties.expiresOn | test("^2026-12-14T00:00:00(\\.0+)?(Z|\\+00:00)$"))
+      (.properties.expiresOn | test("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|\\+00:00)$")) and
+      # The live waiver may expire earlier (an older window before this apply
+      # re-dates it) but never after the approved window. plan_gate.py pins
+      # the planned value to exactly 2026-12-14T00:00:00Z.
+      ((.properties.expiresOn[0:19] + "Z" | fromdateiso8601) <= ("2026-12-14T00:00:00Z" | fromdateiso8601))
     ' >/dev/null
 echo 'Verified the account-scoped backup waiver.'
