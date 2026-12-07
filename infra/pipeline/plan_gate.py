@@ -305,6 +305,15 @@ def verify(report, plan, status, allowed):
             managed |= r["mode"] == "managed"
     if not managed:
         raise GateError("No managed resources in the saved plan")
+    # Data sources read during plan are not in planned_values; Terraform records them in prior_state.
+    pending = [((plan.get("prior_state") or {}).get("values") or {}).get("root_module") or {}]
+    while pending:
+        current = pending.pop()
+        pending.extend(current.get("child_modules", []))
+        for r in current.get("resources", []):
+            if r.get("mode") == "data":
+                resources.setdefault(r["address"], r.get("values") or {})
+                kinds.setdefault(r["address"], r["type"])
     check_actions(plan.get("resource_changes", []))
     check_stage(plan)
     step = check_storage_step(plan, resources)

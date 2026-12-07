@@ -4,8 +4,8 @@ Use this runbook when the Owner resumes the lab. The Outpost branch retires the 
 
 ## Preparation
 
-* Use reviewed workflows on main with the protected infra or release environment. Keep the cluster and VM running throughout the transition and avoid the nightly stop: tag the AKS cluster `lab-keep-running=true` for the session (the stop runbook then skips both the cluster and the VM) and remove the tag afterwards.
-* Schedule around the daily backup (10:00 UTC). Start step 1 after that backup completes and finish the guest steps before the next one. Step 1 rewrites the guest scripts and step 3 reboots the VM, and neither takes the backup lock.
+* Use reviewed workflows on main with the protected infra or release environment. Keep the cluster and VM running throughout the transition and avoid the nightly stop: tag the AKS cluster `lab-keep-running=true` for the session (the stop runbook then skips both the cluster and the VM) and remove the tag afterwards. Use `az tag update --resource-id <aks-id> --operation merge --tags lab-keep-running=true`, not `az aks update --tags` (that replaces all tags and starts a cluster update), and wait for provisioningState Succeeded before step 1.
+* Schedule around the daily backup (10:00 UTC). Start step 1 after that backup completes and finish the guest steps before the next one. Step 1 rewrites the guest scripts (its install run waits up to 300 s for the backup lock) and step 3 reboots the VM.
 * Set the infra secret `AKS_API_HOME_CIDR` to the operator's public IPv4 /32 before the baseline report; `step=report` reads it too. Leave the optional infra variable `AKS_API_ALLOW_NAT` unset or false. Set it to true only if a system client needs the NAT path. The plan gate then also admits the refreshed NAT public IP as a /32.
 * Use **target=full** for every infrastructure run on the live lab. The RBAC moved block carries the existing CMK grant to its new Terraform address. A partial bootstrap target can exclude one end of that move.
 * For a fresh deployment, use a separately reviewed baseline bootstrap to seed the identities and grant scopes in state before Outpost. The gate requires known principal and scope IDs for the vault, both keys, subnets, ingress IP, kubelet identity, cluster, VM, container and registry. The partial workflow targets maintain already-seeded non-live environments.
@@ -16,6 +16,7 @@ Use this runbook when the Owner resumes the lab. The Outpost branch retires the 
   * Confirm through Run Command that `algif_aead` is neither loaded (`lsmod`) nor built in (`/lib/modules/$(uname -r)/modules.builtin`). Step 1 runs the CVE mitigation inside the one-way apply, and these states make the guest script exit non-zero.
   * Check the Log Analytics daily cap and today's usage. Step 5's binding delete must be logged and alerted before the cap is reached.
   * Set the `lab-keep-running=true` tag on AKS before step 1's plan, not during the apply.
+  * Last chance for weak-state screenshots: before step 1, the container access level, the `Internet-to-mongo-ssh` rule, `id-mongo`'s Virtual Machine Contributor grant and `pip-mongo`; before step 5, the `wiz-web-baseline` binding. Record the `pip-mongo` address now: step 1 releases it, and step 8's operator check tests that TCP 22 to it no longer connects.
 * After merge and **before step 1**, run **Pipeline 1 - Outpost VM and evidence** with `step=report`, then `step=inspect`. The inspect run is read-only. It proves the non-SSH access path works before SSH is removed and records the before state of sshd and the listeners. Save the before table from the job summary. Failed baseline controls are expected. A missing permission or unavailable service also fails its check and needs investigation.
 
 ## Run order
@@ -36,8 +37,9 @@ Use this runbook when the Owner resumes the lab. The Outpost branch retires the 
 ## Recovery
 
 * **CMK fails in step B.** Verify public access is still disabled. Check the storage identity, its Crypto Service Encryption User grant on the backup key and the vault trusted-services path. Repeat the full run after correcting the cause. The gate refuses to remove a CMK or rerun step A on private storage.
-* **Guest script fails inside step 1.** Fix the guest with `step=mitigate-cves`, then rerun the full run. If the VM extension stays failed with unchanged settings, change a guest file through a reviewed PR so the extension receives new settings.
+* **Guest script fails inside step 1** (for example an apt lock held by apt-daily). Go straight to `step=mitigate-cves`, which covers sshd and both CVE mitigations; don't loop full runs, because a rerun with unchanged extension settings won't re-run the guest. If the VM extension stays failed with unchanged settings, change a guest file through a reviewed PR so the extension receives new settings.
 * **Operator outside the home network (for example the panel venue).** Direct `kubectl` is refused there by design. Use AKS Run Command, which Azure RBAC guards and the API allowlist does not restrict, or update `AKS_API_HOME_CIDR` and repeat the full run beforehand.
 * **API probe fails.** Confirm the authorized home range and VNet Integration. If the NAT path is needed, use the reviewed optional NAT setting, repeat the full run and repeat the probe. Never add the runner's public range.
 * **Proof interrupted.** Preserve the first run's validated partial output. Inspect the binding, pod UID and phase before retrying. An already-revoked credential cannot demonstrate its original access a second time.
+* **VM agent doesn't return after step 3's reboot.** There is no boot diagnostics or password user, so use `az vm repair` to inspect the OS disk.
 * **Unexpected delete or replacement.** Stop and inspect the proposed addresses against the reviewed migration. Keep the live resources in place.

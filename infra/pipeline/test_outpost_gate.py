@@ -145,6 +145,19 @@ class OutpostGateTests(unittest.TestCase):
 
     def test_outpost_state_contract(self):
         self.assertEqual(self.verify(plan_of(outpost_resources())), 1)
+
+    def test_data_sources_read_during_plan_come_from_prior_state(self):
+        # A real `terraform show -json` puts data sources read at plan time in prior_state, not planned_values.
+        plan = plan_of(outpost_resources())
+        planned = plan["planned_values"]["root_module"]["resources"]
+        data = [r for r in planned if r["mode"] == "data"]
+        self.assertTrue(data)
+        plan["planned_values"]["root_module"]["resources"] = [r for r in planned if r["mode"] != "data"]
+        plan["prior_state"] = {"values": {"root_module": {"resources": [], "child_modules": [{"resources": data}]}}}
+        self.assertEqual(self.verify(plan), 1)
+        plan["prior_state"] = {"values": {"root_module": {"resources": []}}}
+        with self.assertRaises(plan_gate.GateError):
+            self.verify(plan)
         account, aks = "azurerm_storage_account.backup", "azapi_resource.aks"
 
         def profile(**changes):
