@@ -24,8 +24,10 @@ class ScannerPolicyTests(unittest.TestCase):
         self.assertFalse((ROOT / "infra/lab-expiry.txt").exists())
 
     def test_no_reviewed_policy_or_gate_reads_a_date(self):
-        for path in ("infra/pipeline/plan_gate.py", "infra/pipeline/scanner_policy.py", "policy/.trivyignore.yaml",
-                     "policy/.checkov.yaml", "infra/main.tf", "infra/automation.tf"):
+        paths = ["infra/pipeline/plan_gate.py", "infra/pipeline/scanner_policy.py", "infra/pipeline/scan-iac.sh",
+                 "policy/.trivyignore.yaml", "policy/.checkov.yaml", "infra/main.tf", "infra/automation.tf",
+                 "infra/public-access.tf"] + [str(p.relative_to(ROOT)) for p in (ROOT / ".github/workflows").glob("*.yml")]
+        for path in paths:
             text = (ROOT / path).read_text()
             with self.subTest(path=path):
                 for marker in ("lab-expiry", "LAB_EXPIRY", "expired_at", "date.today", "datetime.now", "exp:"):
