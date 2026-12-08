@@ -365,5 +365,69 @@ else: sys.exit(1)
             self.assertEqual(fixed.call_args.args[2], ['auth.txt', 'auth.sh', 'api-probe.sh'])
 
 
+class ScanOutput(unittest.TestCase):
+    """Checkov 3.4.10 output shapes, captured 8 Dec by running the pinned image on k8s/platform/network.yaml."""
+    # Verbatim: a NetworkPolicy-only input has no Kubernetes checks, so Checkov prints counters only.
+    UNCHECKED = b'{"passed": 0, "failed": 0, "skipped": 0, "parsing_errors": 0, "resource_count": 0, "checkov_version": "3.4.10"}'
+    CHECKED = b'{"check_type": "kubernetes", "results": {}, "summary": {"passed": 3, "failed": 0, "skipped": 0, "parsing_errors": 0}}'
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.work = Path(temp.name)
+        self.manifest = self.work / 'network.yaml'
+        self.manifest.write_text('kind: NetworkPolicy\n')
+
+    TRIVY = b'{"Results": [{"Target": "platform/network.yaml", "MisconfSummary": {"Successes": 61, "Failures": 0}}]}'
+
+    def scan(self, checkov, trivy=None, **kwargs):
+        def fake(args, **_):
+            if args[0] == 'python3':
+                return b'misconfigurations: []\n'
+            if any('checkov' in str(arg) for arg in args):
+                return checkov
+            return self.TRIVY if trivy is None else trivy  # Trivy with --exit-code 1 returned 0
+        with patch.object(cluster, 'run', side_effect=fake):
+            cluster.scan(self.work, {'platform/network.yaml': self.manifest}, [], **kwargs)
+
+    def test_networkpolicy_only_scan_is_accepted_only_by_the_outpost_caller(self):
+        self.scan(self.UNCHECKED, allow_unchecked=True)
+        with self.assertRaisesRegex(cluster.Failure, 'Incomplete Checkov scan'):
+            self.scan(self.UNCHECKED)
+
+    def test_unchecked_scan_requires_trivy_to_have_checked_every_input(self):
+        for trivy in (b'{"Results": []}', b'{}',
+                      b'{"Results": [{"Target": "platform/network.yaml", "MisconfSummary": {"Successes": 0, "Failures": 0}}]}',
+                      b'{"Results": [{"Target": "other.yaml", "MisconfSummary": {"Successes": 9, "Failures": 0}}]}'):
+            with self.subTest(trivy=trivy), self.assertRaisesRegex(cluster.Failure, 'Incomplete Trivy scan'):
+                self.scan(self.UNCHECKED, trivy=trivy, allow_unchecked=True)
+
+    def test_unchecked_output_must_be_all_zero(self):
+        for field, value in (('failed', 1), ('parsing_errors', 1), ('resource_count', 2), ('passed', 1), ('skipped', None)):
+            doc = json.loads(self.UNCHECKED)
+            doc[field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(cluster.Failure, 'Incomplete Checkov scan'):
+                self.scan(json.dumps(doc).encode(), allow_unchecked=True)
+        for doc in (b'[]', b'"x"'):
+            with self.subTest(doc=doc), self.assertRaisesRegex(cluster.Failure, 'Incomplete Checkov scan'):
+                self.scan(doc, allow_unchecked=True)
+
+    def test_checked_output_still_requires_passes_and_no_failures(self):
+        self.scan(self.CHECKED)
+        self.scan(self.CHECKED, allow_unchecked=True)
+        for field, value in (('passed', 0), ('failed', 1), ('parsing_errors', 1)):
+            doc = json.loads(self.CHECKED)
+            doc['summary'][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(cluster.Failure, 'Incomplete Checkov scan'):
+                self.scan(json.dumps(doc).encode(), allow_unchecked=True)
+
+    def test_outpost_scans_its_network_policy_with_allow_unchecked(self):
+        with patch.object(cluster, 'scan') as scanner, patch.object(cluster, 'invoke', side_effect=cluster.Failure('stop')), \
+                self.assertRaises(cluster.Failure):
+            cluster.outpost(self.work)
+        self.assertEqual(scanner.call_args.kwargs, {'allow_unchecked': True})
+
+
 if __name__ == '__main__':
     unittest.main()
+

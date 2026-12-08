@@ -47,6 +47,15 @@ observe() {
 
 # Exercise the jq features needed below before the irreversible binding removal.
 jq -ne 'all([true][]; .)' >/dev/null 2>&1 || exit 114
+# Before the irreversible removal: the authorizer must answer a cleanly-denied review for a
+# web service account with no binding (the "after" decision), and network.yaml must pass the API
+# server, so a later failure cannot strand the one-time proof.
+probe=$(kubectl create --validate=false -f - -o 'jsonpath={.status.allowed}{"|"}{.status.evaluationError}{"|"}' <<'JSON'
+{"apiVersion":"authorization.k8s.io/v1","kind":"SubjectAccessReview","spec":{"user":"system:serviceaccount:wiz-web:outpost-probe","groups":["system:serviceaccounts","system:serviceaccounts:wiz-web","system:authenticated"],"resourceAttributes":{"namespace":"wiz-evidence","verb":"get","group":"","resource":"configmaps","name":"panel-marker"}}}
+JSON
+) || exit 119
+[[ $probe == 'false||' ]] || exit 119
+kubectl apply --server-side --field-manager=outpost-infra --dry-run=server -f network.yaml >/dev/null || exit 120
 before=$(observe) || exit 105
 printf 'pod %s %s\nbefore %s\n' "$pod" "$uid" "$before"
 if [[ -n $binding ]]; then
@@ -56,9 +65,17 @@ fi
 remaining=$(kubectl get clusterrolebinding wiz-web-baseline --ignore-not-found -o name) || exit 103
 [[ -z $remaining ]] || exit 107
 # RBAC changes reach the authorizer within seconds; allow up to a minute.
+# A transient exec failure must not end the one-time proof: retry it a few times.
 after=allowed
+failures=0
 for ((attempt = 0; attempt < 20; attempt++)); do
-    after=$(observe) || exit 105
+    if ! next=$(observe); then
+        ((++failures < 4)) || exit 105
+        sleep 3
+        continue
+    fi
+    failures=0
+    after=$next
     [[ $after == allowed ]] || break
     sleep 3
 done
