@@ -22,7 +22,7 @@ resource "azurerm_automation_runtime_environment" "power" {
   tags                     = local.tags
   # azurerm 4.81 marks this resource's tags ForceNew, and Azure refuses to
   # delete a runtime environment that runbooks still use. A tag-only change
-  # (such as re-dating "expires") must not try to replace it.
+  # (such as a tag edit) must not try to replace it.
   lifecycle { ignore_changes = [tags] }
 }
 
@@ -61,7 +61,9 @@ resource "azurerm_automation_schedule" "power" {
   interval                = 1
   timezone                = "Asia/Jerusalem"
   start_time              = timecmp(each.value, local.schedule_after) > 0 ? each.value : timeadd(each.value, "24h")
-  expiry_time             = "${local.tags.expires}T00:05:00+02:00"
+  # No calendar end: the lab is torn down by an explicit, reviewed action, not a timer.
+  # expiry_time is computed, so omitting it would keep the old date; set Azure's open-ended value.
+  expiry_time             = "9999-12-31T23:59:59+00:00"
   lifecycle { ignore_changes = [start_time] }
 }
 

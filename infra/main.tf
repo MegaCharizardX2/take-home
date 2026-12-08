@@ -12,8 +12,7 @@ locals {
   rg       = data.azurerm_resource_group.lab
   location = "eastus2"
   tags = {
-    owner   = "takehome"
-    expires = trimspace(file("${path.module}/lab-expiry.txt"))
+    owner = "takehome"
   }
   subnet_ranges = {
     nodes     = "10.84.0.0/24"

@@ -6,7 +6,6 @@ import ipaddress
 import json
 from pathlib import Path
 import unittest
-from unittest.mock import patch
 
 import plan_gate
 
@@ -69,8 +68,7 @@ class OutpostGateTests(unittest.TestCase):
         self.allow = plan_gate.exceptions(ROOT)
 
     def verify(self, plan, report=None):
-        with patch.object(plan_gate, "lab_exceptions_current", return_value=True):
-            return plan_gate.verify(report or report_of(), plan, 1, self.allow)
+        return plan_gate.verify(report or report_of(), plan, 1, self.allow)
 
     def test_outpost_retired_the_phase1_exceptions(self):
         retired = {"CKV_AZURE_10", "CKV_AZURE_119", "CKV2_AZURE_39", "CKV_AZURE_59", "CKV_AZURE_34",
