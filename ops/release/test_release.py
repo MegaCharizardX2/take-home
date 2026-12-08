@@ -365,10 +365,6 @@ else: sys.exit(1)
             self.assertEqual(fixed.call_args.args[2], ['auth.txt', 'auth.sh', 'api-probe.sh'])
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class ScanOutput(unittest.TestCase):
     """Checkov 3.4.10 output shapes, captured 8 Dec by running the pinned image on k8s/platform/network.yaml."""
     # Verbatim: a NetworkPolicy-only input has no Kubernetes checks, so Checkov prints counters only.
@@ -382,13 +378,15 @@ class ScanOutput(unittest.TestCase):
         self.manifest = self.work / 'network.yaml'
         self.manifest.write_text('kind: NetworkPolicy\n')
 
-    def scan(self, checkov, **kwargs):
+    TRIVY = b'{"Results": [{"Target": "platform/network.yaml", "MisconfSummary": {"Successes": 61, "Failures": 0}}]}'
+
+    def scan(self, checkov, trivy=None, **kwargs):
         def fake(args, **_):
             if args[0] == 'python3':
                 return b'misconfigurations: []\n'
             if any('checkov' in str(arg) for arg in args):
                 return checkov
-            return b''  # Trivy with --exit-code 1 returned 0
+            return self.TRIVY if trivy is None else trivy  # Trivy with --exit-code 1 returned 0
         with patch.object(cluster, 'run', side_effect=fake):
             cluster.scan(self.work, {'platform/network.yaml': self.manifest}, [], **kwargs)
 
@@ -396,6 +394,13 @@ class ScanOutput(unittest.TestCase):
         self.scan(self.UNCHECKED, allow_unchecked=True)
         with self.assertRaisesRegex(cluster.Failure, 'Incomplete Checkov scan'):
             self.scan(self.UNCHECKED)
+
+    def test_unchecked_scan_requires_trivy_to_have_checked_every_input(self):
+        for trivy in (b'{"Results": []}', b'{}',
+                      b'{"Results": [{"Target": "platform/network.yaml", "MisconfSummary": {"Successes": 0, "Failures": 0}}]}',
+                      b'{"Results": [{"Target": "other.yaml", "MisconfSummary": {"Successes": 9, "Failures": 0}}]}'):
+            with self.subTest(trivy=trivy), self.assertRaisesRegex(cluster.Failure, 'Incomplete Trivy scan'):
+                self.scan(self.UNCHECKED, trivy=trivy, allow_unchecked=True)
 
     def test_unchecked_output_must_be_all_zero(self):
         for field, value in (('failed', 1), ('parsing_errors', 1), ('resource_count', 2), ('passed', 1), ('skipped', None)):
@@ -421,3 +426,8 @@ class ScanOutput(unittest.TestCase):
                 self.assertRaises(cluster.Failure):
             cluster.outpost(self.work)
         self.assertEqual(scanner.call_args.kwargs, {'allow_unchecked': True})
+
+
+if __name__ == '__main__':
+    unittest.main()
+

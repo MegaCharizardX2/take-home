@@ -128,6 +128,8 @@ if 'networkpolicy' in a:
         save()
     else:
         print(json.dumps({'items': [{'metadata': {'name': n}, 'spec': {'egress': e}} for n, e in policies.items()]}))
+elif a[0] == 'apply' and '--dry-run=server' in a:
+    sys.exit(1 if state.get('dry_run_fails') or a[-1] != 'network.yaml' else 0)
 elif a[0] == 'apply':
     if state.get('apply_fails') or a[-1] != 'network.yaml': sys.exit(1)
     policies['tasky'] = [DNS, MONGO] + ([{}] if state.get('loose') else []); save()
@@ -154,10 +156,16 @@ elif 'patch' in a and 'deployment' in a:
 elif 'rollout' in a:
     if state.get('rollout_fails'): sys.exit(1)
 elif 'exec' in a:
+    if not state['binding'] and state.get('flaky_after_delete', 0) > 0:
+        state['flaky_after_delete'] -= 1; save(); sys.exit(1)
     if state.get('always_denied'): print('denied'); sys.exit(0)
     if not state['projected'] or not route(): sys.exit(2)
     if state.get('checker_broken'): sys.exit(2)
     print('allowed' if state['binding'] or state.get('allowed_anyway') else 'denied')
+elif a[0] == 'create' and 'jsonpath={.status.allowed}{"|"}{.status.evaluationError}{"|"}' in a[-1]:
+    review = json.loads(sys.stdin.read())
+    if review['kind'] != 'SubjectAccessReview' or review['spec']['user'] != 'system:serviceaccount:wiz-web:outpost-probe': sys.exit(1)
+    print(state.get('probe', 'false||'), end='')
 else: sys.exit(3)
 """
 
@@ -192,8 +200,31 @@ class OutpostTests(unittest.TestCase):
         self.assertTrue(cluster.OUTPOST_EVIDENCE.fullmatch("\n".join(out.splitlines()[:3])))
         # The route closes only after the proof: the denial was observed through it.
         calls = (self.root / "calls").read_text().splitlines()
-        self.assertGreater(min(i for i, c in enumerate(calls) if c.startswith('["apply"')),
+        self.assertGreater(min(i for i, c in enumerate(calls) if c.startswith('["apply"') and '--dry-run=server' not in c),
                            max(i for i, c in enumerate(calls) if '"exec"' in c))
+        # The access review probe and the dry run happen before the irreversible delete.
+        delete = next(i for i, c in enumerate(calls) if '"clusterrolebinding"' in c and '"delete"' in c)
+        self.assertLess(next(i for i, c in enumerate(calls) if '--dry-run=server' in c), delete)
+        self.assertLess(next(i for i, c in enumerate(calls) if c.startswith('["create"')), delete)
+
+    def test_transient_exec_failures_after_the_delete_keep_the_same_pod_proof(self):
+        code, out, state = self.invoke(flaky_after_delete=3)
+        self.assertEqual(code, 0)
+        self.assertEqual(out, f"pod web-5d8f7c9b4-abcde {POD_UID}\nbefore allowed\nafter denied\nphase outpost\napi egress closed\n")
+        code, out, state = self.invoke(flaky_after_delete=4)
+        self.assertEqual(code, 105)
+        self.assertEqual(out, f"pod web-5d8f7c9b4-abcde {POD_UID}\nbefore allowed\n")
+        self.assertFalse(state["binding"])
+
+    def test_pre_revocation_checks_stop_before_the_binding_is_touched(self):
+        for state, code in (({"probe": "true||"}, 119), ({"probe": "false|webhook timeout|"}, 119),
+                            ({"dry_run_fails": True}, 120)):
+            with self.subTest(state=state):
+                got, out, after = self.invoke(**state)
+                self.assertEqual(got, code)
+                self.assertEqual(out, "")
+                self.assertTrue(after["binding"])
+                self.assertEqual(after["phase"], "baseline")
 
     def test_live_phase1_shape_closes_too(self):
         # Today's live cluster: the API route sits inline in tasky, with no transition policy.

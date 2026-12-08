@@ -126,6 +126,8 @@ CHECKS = {
     116: 'outpost: token-free web rollout failed',
     117: 'api-probe: kube-system pod list failed or empty',
     118: 'api-probe: web pod exec failed',
+    119: 'outpost: an unbound web service account was not cleanly denied before revocation',
+    120: 'outpost: server-side dry run of the hardened network policy failed before revocation',
 }
 # Azure role assignments can take minutes to reach the cluster: retry only these release checks.
 RELEASE_RETRYABLE = {14, 15}
@@ -250,7 +252,8 @@ def scan(work, files, registries, *, allow_unchecked=False):
         from_checkov = json.loads(run(base + ['--network', 'none', CHECKOV, '-d', '/scan', '--framework', 'kubernetes',
                                              '--skip-download', '-o', 'json'], timeout=180))
         require(isinstance(from_checkov, dict), 'Incomplete Checkov scan')
-        if 'summary' in from_checkov:
+        unchecked = 'summary' not in from_checkov
+        if not unchecked:
             summary = from_checkov['summary']
             require(isinstance(summary, dict) and summary.get('passed', 0) > 0 and not summary.get('failed', 1)
                     and not summary.get('parsing_errors', 1), 'Incomplete Checkov scan')
@@ -259,9 +262,16 @@ def scan(work, files, registries, *, allow_unchecked=False):
             require(allow_unchecked and all(type(from_checkov.get(key)) is int and from_checkov[key] == 0
                                             for key in ('passed', 'failed', 'skipped', 'parsing_errors', 'resource_count')),
                     'Incomplete Checkov scan')
-        run(base + ['-v', f'{policy}:/policy:ro', TRIVY, 'config', '--cache-dir', '/tmp/trivy',
-                    '--config-data', '/policy/data', '--ignorefile', '/policy/exceptions.yaml', '--format', 'json',
-                    '--exit-code', '1', '/scan'], timeout=180)
+        from_trivy = run(base + ['-v', f'{policy}:/policy:ro', TRIVY, 'config', '--cache-dir', '/tmp/trivy',
+                                 '--config-data', '/policy/data', '--ignorefile', '/policy/exceptions.yaml', '--format', 'json',
+                                 '--exit-code', '1', '/scan'], timeout=180)
+        if unchecked:
+            # Checkov read nothing, so Trivy must show it parsed and checked every input.
+            report = json.loads(from_trivy)
+            targets = {r.get('Target'): r.get('MisconfSummary') or {} for r in (report.get('Results') or [])
+                       if isinstance(r, dict)} if isinstance(report, dict) else {}
+            require(all(type(targets.get(name, {}).get('Successes')) is int and targets[name]['Successes'] > 0
+                        and targets[name].get('Failures') == 0 for name in files), 'Incomplete Trivy scan')
 
 
 def setup(work):
