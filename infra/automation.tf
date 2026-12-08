@@ -63,7 +63,7 @@ resource "azurerm_automation_schedule" "power" {
   start_time              = timecmp(each.value, local.schedule_after) > 0 ? each.value : timeadd(each.value, "24h")
   # No calendar end: the lab is torn down by an explicit, reviewed action, not a timer.
   # expiry_time is computed, so omitting it would keep the old date; set Azure's open-ended value.
-  expiry_time             = "9999-12-31T23:59:59+00:00"
+  expiry_time = "9999-12-31T23:59:59+00:00"
   lifecycle { ignore_changes = [start_time] }
 }
 
