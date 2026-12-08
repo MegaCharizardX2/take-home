@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Called before a full plan. Never try a public update to prove denial after a waiver exists.
+# Called before a full plan: both workloads must be running, and the CMK
+# prerequisites must already be in state before the backup account switches keys.
 set -euo pipefail
 stage=$1
-case "$stage" in closed|waiver|public) ;; *) exit 2 ;; esac
+[[ $stage == outpost ]] || { echo 'Only the outpost stage can be planned.' >&2; exit 2; }
 resources=$(terraform -chdir=infra state list)
 if ! grep -Fxq 'azurerm_disk_encryption_set.mongo' <<<"$resources"; then
     echo 'Complete the disk-encryption-set bootstrap before a full run.' >&2
@@ -17,30 +18,36 @@ if grep -Fxq 'azurerm_linux_virtual_machine.mongo' <<<"$resources"; then
         --query "instanceView.statuses[?starts_with(code, 'PowerState/')].code | [0]" -o tsv --only-show-errors)
     [[ $power == PowerState/running ]] || { echo 'Mongo VM is not running.' >&2; exit 1; }
 fi
-[[ $stage != closed ]] || exit 0
-account=$(terraform -chdir=infra output -raw backup_account)
-[[ $account =~ ^stoutpost[0-9a-f]{10}$ ]] || { echo 'Invalid backup-account output.' >&2; exit 1; }
-if ! grep -Fxq 'azurerm_resource_policy_exemption.backup[0]' <<<"$resources"; then
-    if [[ $stage == public ]]; then
-        echo 'Complete the denial and waiver run before requesting public access.' >&2
+private_first=false
+if grep -Fxq 'azurerm_storage_account.backup' <<<"$resources"; then
+    if ! grep -Fxq 'azurerm_key_vault_key.backup' <<<"$resources" ||
+       ! grep -Fxq -e 'azurerm_role_assignment.backup_cmk' -e 'azurerm_role_assignment.lab["cmk"]' <<<"$resources"; then
+        echo 'The backup key and its id-backup-cmk grant must exist before the CMK switch.' >&2
         exit 1
     fi
-    bash infra/attempt-public-backup-baseline.sh "$account"
-    exit 0
+    # Decide from the LIVE account, not from Terraform outputs or saved state.
+    # backup_stage depends on a variable alone, so a failed apply can save
+    # "outpost" before the storage update runs; and a timed-out update can leave
+    # Azure changed while state is stale. plan_gate.py judges the refreshed
+    # "before" values, so the preflight must read the same live truth.
+    account=$(terraform -chdir=infra show -json | jq -r '
+        [.values.root_module.resources[] | select(.address == "azurerm_storage_account.backup")] |
+        if length != 1 then error("Missing backup account state") else .[0].values.name end')
+    [[ $account =~ ^stoutpost[0-9a-f]{10}$ ]] || { echo 'Invalid backup account in state.' >&2; exit 1; }
+    live=$(az storage account show -g takehome-rg -n "$account" \
+        --query '[publicNetworkAccess, encryption.keySource]' -o tsv --only-show-errors | tr '\t\n' '  ' | tr '[:upper:]' '[:lower:]')
+    read -r network key_source <<<"$live"
+    case "$network/$key_source" in
+        enabled/microsoft.storage|none/microsoft.storage) private_first=true ;;  # step A: still public, no CMK
+        disabled/microsoft.storage|disabled/microsoft.keyvault|enabled/microsoft.keyvault|none/microsoft.keyvault) private_first=false ;;
+        # Any other value (e.g. a network security perimeter mode) is outside this lab's design:
+        # stop and inspect rather than guess a step.
+        *) echo 'Unsupported or unreadable live backup storage settings; inspect the account before retrying.' >&2; exit 1 ;;
+    esac
+    case "$private_first" in
+        true|false) ;;
+        *) echo 'Could not identify the backup storage step.' >&2; exit 1 ;;
+    esac
 fi
-scope="/subscriptions/$ARM_SUBSCRIPTION_ID/resourceGroups/takehome-rg/providers/Microsoft.Storage/storageAccounts/$account"
-waiver="$scope/providers/Microsoft.Authorization/policyExemptions/wiz-public-backup-baseline"
-assignment="/subscriptions/$ARM_SUBSCRIPTION_ID/providers/Microsoft.Authorization/policyAssignments/SecurityCenterBuiltIn"
-az rest --method get --url "https://management.azure.com$waiver?api-version=2022-07-01-preview" --only-show-errors |
-    jq -e --arg id "$waiver" --arg assignment "$assignment" '
-      (.id | ascii_downcase) == ($id | ascii_downcase) and
-      (.properties.policyAssignmentId | ascii_downcase) == ($assignment | ascii_downcase) and
-      .properties.policyDefinitionReferenceIds == ["StorageDisallowPublicAccess"] and
-      .properties.exemptionCategory == "Waiver" and
-      (.properties.expiresOn | test("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|\\+00:00)$")) and
-      # The live waiver may expire earlier (an older window before this apply
-      # re-dates it) but never after the approved window. plan_gate.py pins
-      # the planned value to exactly 2026-12-14T00:00:00Z.
-      ((.properties.expiresOn[0:19] + "Z" | fromdateiso8601) <= ("2026-12-14T00:00:00Z" | fromdateiso8601))
-    ' >/dev/null
-echo 'Verified the account-scoped backup waiver.'
+printf 'private_first=%s\n' "$private_first" >> "$GITHUB_OUTPUT"
+echo 'Verified power state and the backup CMK prerequisites.'
