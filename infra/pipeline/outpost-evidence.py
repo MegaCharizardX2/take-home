@@ -86,9 +86,10 @@ def exemption():
                 for x in items(account() + AUTH + "policyExemptions", "2022-07-01-preview")))
 
 
-def curl(endpoint, fields):
+def curl(endpoint, fields, insecure=False):
     return subprocess.run(["curl", "-q", "--noproxy", "*", "--silent", "--connect-timeout", "8",
-                           "--max-time", "15", "--output", os.devnull, "--write-out", fields, endpoint],
+                           "--max-time", "15", *(["--insecure"] if insecure else []),
+                           "--output", os.devnull, "--write-out", fields, endpoint],
                           capture_output=True, timeout=20, text=True)
 
 
@@ -189,10 +190,13 @@ def api_ranges():
 def api_unreachable():
     host = aks()["fqdn"]
     require(re.fullmatch(r"(?:[a-z0-9-]+\.)+azmk8s\.io", host, re.I))
-    # DNS must finish and TCP must never connect. TLS errors and HTTP denials prove reachability.
-    reply = curl(f"https://{host}/readyz", "%{time_namelookup} %{time_connect} %{http_code}")
-    dns, tcp, status = reply.stdout.split()
-    require(reply.returncode in {7, 28} and float(dns) > 0 and float(tcp) == 0 and status == "000")
+    # AKS enforces authorized IP ranges at its TLS front end: an unlisted client may open TCP,
+    # but the handshake is reset (curl 35; 56 is accepted defensively). DNS must finish and no TLS
+    # session may form. --insecure only skips the CA check, so a listed client would complete
+    # the handshake and get an HTTP status (401): any status, or a completed handshake, fails.
+    reply = curl(f"https://{host}/readyz", "%{time_namelookup} %{time_appconnect} %{http_code}", insecure=True)
+    dns, tls, status = reply.stdout.split()
+    require(reply.returncode in {7, 28, 35, 56} and float(dns) > 0 and float(tls) == 0 and status == "000")
 
 
 def no_exemption_write():
@@ -214,7 +218,7 @@ CHECKS = [
     ("database NSG denies inbound SSH", ssh),
     ("only the container-scoped backup writer and reader hold blob data roles", blob_roles),
     ("AKS API matches authorized ranges and VNet Integration", api_ranges),
-    ("external runner cannot connect to the resolved AKS API name", api_unreachable),
+    ("external runner cannot open a TLS session with the resolved AKS API name", api_unreachable),
     ("takehome-id cannot write policy exemptions on the backup account", no_exemption_write),
 ]
 
