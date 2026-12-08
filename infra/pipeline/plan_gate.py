@@ -223,8 +223,12 @@ def check_outpost_state(plan, resources, kinds, step):
         if str(aks.get("type", "")).split("@")[0].lower() != "microsoft.containerservice/managedclusters":
             raise GateError("Refusing an AzAPI type other than the reviewed AKS cluster")
         home = plan["variables"]["aks_api_home_cidr"]["value"]
-        allow_nat = plan["variables"]["allow_nat_api"]["value"]
-        if not _public_slash32(home) or type(allow_nat) is not bool:
+        # A TF_VAR_ value keeps its raw string form in the plan's variables; accept only
+        # the exact strings the workflow sets (Terraform would also accept "1" and "0").
+        allow_nat = {True: True, False: False, "true": True, "false": False}.get(
+            plan["variables"]["allow_nat_api"]["value"]) if isinstance(
+            plan["variables"]["allow_nat_api"]["value"], (bool, str)) else None
+        if not _public_slash32(home) or allow_nat is None:
             raise GateError("Refusing an invalid AKS allowlist configuration")
         expected = [home]
         if allow_nat:

@@ -269,6 +269,13 @@ class OutpostGateTests(unittest.TestCase):
             with self.subTest(ranges=ranges), self.assertRaisesRegex(ValueError, "Refusing"):
                 self.verify(plan_of(resources, changes=changes, nat=enabled))
 
+    def test_nat_flag_accepts_the_raw_tf_var_strings_only(self):
+        # terraform show -json keeps a TF_VAR_ value as its raw string in "variables".
+        self.assertEqual(self.verify(plan_of(outpost_resources(), nat="false")), 1)
+        for value in ("1", "0", "False", "TRUE", "yes", "", None, 0, 1, [False]):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "Refusing"):
+                self.verify(plan_of(outpost_resources(), nat=value))
+
     def test_roles_and_azapi_are_allowlisted_even_inside_child_modules(self):
         for fields in ({"principal_id": "unknown"}, {"scope": None}, {"scope": ACCOUNT},
                        {"role_definition_name": "Owner"}, {"role_definition_name": None, "role_definition_id": "private"}):
