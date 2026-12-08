@@ -226,8 +226,13 @@ def substitute(text, placeholder, replacement):
     return text.replace(placeholder, replacement)
 
 
-def scan(work, files, registries):
-    """Scan only public manifests; Kubernetes Secret attachments never enter this directory."""
+def scan(work, files, registries, *, allow_unchecked=False):
+    """Scan only public manifests; Kubernetes Secret attachments never enter this directory.
+
+    Checkov has no Kubernetes checks for NetworkPolicy, so a NetworkPolicy-only input returns a bare
+    summary with no resources. Only a caller that passes allow_unchecked accepts that; Trivy still
+    enforces with --exit-code 1.
+    """
     with tempfile.TemporaryDirectory(dir=work) as directory:
         root = Path(directory)
         inputs, policy = root / 'manifests', root / 'policy'
@@ -244,8 +249,16 @@ def scan(work, files, registries):
                 '-v', f'{inputs}:/scan:ro', '-w', '/scan']
         from_checkov = json.loads(run(base + ['--network', 'none', CHECKOV, '-d', '/scan', '--framework', 'kubernetes',
                                              '--skip-download', '-o', 'json'], timeout=180))
-        summary = from_checkov['summary']
-        require(summary['passed'] > 0 and not summary['failed'] and not summary['parsing_errors'], 'Incomplete Checkov scan')
+        require(isinstance(from_checkov, dict), 'Incomplete Checkov scan')
+        if 'summary' in from_checkov:
+            summary = from_checkov['summary']
+            require(isinstance(summary, dict) and summary.get('passed', 0) > 0 and not summary.get('failed', 1)
+                    and not summary.get('parsing_errors', 1), 'Incomplete Checkov scan')
+        else:
+            # Checkov's output when it found nothing to check: counters only, all zero.
+            require(allow_unchecked and all(type(from_checkov.get(key)) is int and from_checkov[key] == 0
+                                            for key in ('passed', 'failed', 'skipped', 'parsing_errors', 'resource_count')),
+                    'Incomplete Checkov scan')
         run(base + ['-v', f'{policy}:/policy:ro', TRIVY, 'config', '--cache-dir', '/tmp/trivy',
                     '--config-data', '/policy/data', '--ignorefile', '/policy/exceptions.yaml', '--format', 'json',
                     '--exit-code', '1', '/scan'], timeout=180)
@@ -367,7 +380,7 @@ def outpost(work):
     copy(SCRIPTS / 'outpost.sh', work / 'outpost.sh')
     # The hardened policy (no web route to the API) is applied only after the proof.
     copy(ROOT / 'k8s/platform/network.yaml', work / 'network.yaml')
-    scan(work, {'platform/network.yaml': work / 'network.yaml'}, [])
+    scan(work, {'platform/network.yaml': work / 'network.yaml'}, [], allow_unchecked=True)
     request, logs = invoke(work, 'bash outpost.sh 2>/dev/null', ['outpost.sh', 'network.yaml'], timeout=650, outpost_proof=True)
     end = '\nphase outpost\napi egress closed'
     require(logs.endswith(end), 'Incomplete web identity evidence')
