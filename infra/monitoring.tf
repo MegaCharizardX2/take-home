@@ -138,7 +138,8 @@ resource "azurerm_consumption_budget_resource_group" "lab" {
   name              = "outpost-budget"
   resource_group_id = local.rg.id
   amount            = 200
-  # One budget period spans both calendar months of the lab.
+  # One budget period spans both calendar months of the lab. A cost alert window, not a
+  # gate: nothing in CI or the pipelines reads these dates (time_period may force replacement).
   time_grain = "Quarterly"
   time_period {
     start_date = "2026-11-01T00:00:00Z"

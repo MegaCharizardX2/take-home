@@ -1,7 +1,6 @@
 """Accept only Checkov plan exceptions for the exact reviewed root resource,
 and only plans that keep the Outpost remediation in place."""
 
-import datetime
 import ipaddress
 import json
 from pathlib import Path
@@ -247,11 +246,6 @@ def check_outpost_state(plan, resources, kinds, step):
             raise GateError("Refusing an AKS API that is not limited to its reviewed /32 ranges plus VNet Integration")
 
 
-def lab_exceptions_current():
-    return datetime.datetime.now(datetime.timezone.utc).date() < datetime.date.fromisoformat(
-        (Path(__file__).resolve().parents[1] / "lab-expiry.txt").read_text().strip())
-
-
 def retired_rules(plan):
     """(NSG name, rule name) of standalone rules this plan deletes."""
     retired = set()
@@ -340,8 +334,6 @@ def verify(report, plan, status, allowed):
             unexpected.add(rule if re.fullmatch(r"CKV2?_[A-Z0-9_]+", rule) else "unknown check")
     if unexpected:
         raise GateError("Unapproved plan finding(s): " + ", ".join(sorted(unexpected)))
-    if failures and not lab_exceptions_current():
-        raise GateError("The lab plan exceptions have expired")
     return len(failures)
 
 

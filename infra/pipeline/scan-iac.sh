@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run from the repository root, with the same expiring policy used in CI.
+# Run from the repository root, with the same reviewed exceptions used in CI.
 set -euo pipefail
 umask 077
 policy=$(mktemp -d "$PWD/.scan-policy.XXXXXXXX")

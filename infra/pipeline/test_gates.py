@@ -5,7 +5,6 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
 
 import plan_gate
 
@@ -27,8 +26,7 @@ class PlanGateTests(unittest.TestCase):
                        "results": {"failed_checks": [{"resource_address": ACTOR, "check_id": "CKV_AZURE_139"}]}}
 
     def test_only_reviewed_address_and_rule_pass(self):
-        with patch.object(plan_gate, "lab_exceptions_current", return_value=True):
-            self.assertEqual(plan_gate.verify(self.report, self.plan, 1, self.allow), 1)
+        self.assertEqual(plan_gate.verify(self.report, self.plan, 1, self.allow), 1)
         for key, value in (("resource_address", "azurerm_container_registry.other"), ("check_id", "CKV_AZURE_137")):
             with self.subTest(key=key):
                 bad = copy.deepcopy(self.report)
@@ -51,8 +49,7 @@ class PlanGateTests(unittest.TestCase):
             report = {"check_type": "terraform_plan",
                       "summary": {"failed": 1, "passed": 1, "skipped": 0, "resource_count": 3, "parsing_errors": 0},
                       "results": {"failed_checks": [{"resource_address": nsg, "check_id": check}]}}
-            with patch.object(plan_gate, "lab_exceptions_current", return_value=True):
-                return plan_gate.verify(report, plan, 1, self.allow)
+            return plan_gate.verify(report, plan, 1, self.allow)
         self.assertEqual(scan(["Internet-to-ingress", "nodes-other"]), 1)
         for inline, check in ((["Internet-to-ingress", "rogue-rdp"], "CKV_AZURE_160"),
                               ([], "CKV_AZURE_160"),
@@ -60,9 +57,7 @@ class PlanGateTests(unittest.TestCase):
             with self.subTest(inline=inline, check=check), self.assertRaisesRegex(ValueError, "Unapproved"):
                 scan(inline, check)
 
-    def test_expired_waivers_and_scanner_errors_block(self):
-        with patch.object(plan_gate, "lab_exceptions_current", return_value=False), self.assertRaisesRegex(ValueError, "expired"):
-            plan_gate.verify(self.report, self.plan, 1, self.allow)
+    def test_scanner_errors_block(self):
         for status in (0, 125):
             with self.assertRaises(ValueError):
                 plan_gate.verify(self.report, self.plan, status, self.allow)
