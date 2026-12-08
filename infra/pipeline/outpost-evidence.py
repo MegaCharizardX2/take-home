@@ -86,9 +86,10 @@ def exemption():
                 for x in items(account() + AUTH + "policyExemptions", "2022-07-01-preview")))
 
 
-def curl(endpoint, fields):
+def curl(endpoint, fields, insecure=False):
     return subprocess.run(["curl", "-q", "--noproxy", "*", "--silent", "--connect-timeout", "8",
-                           "--max-time", "15", "--output", os.devnull, "--write-out", fields, endpoint],
+                           "--max-time", "15", *(["--insecure"] if insecure else []),
+                           "--output", os.devnull, "--write-out", fields, endpoint],
                           capture_output=True, timeout=20, text=True)
 
 
@@ -189,10 +190,13 @@ def api_ranges():
 def api_unreachable():
     host = aks()["fqdn"]
     require(re.fullmatch(r"(?:[a-z0-9-]+\.)+azmk8s\.io", host, re.I))
-    # DNS must finish and TCP must never connect. TLS errors and HTTP denials prove reachability.
-    reply = curl(f"https://{host}/readyz", "%{time_namelookup} %{time_connect} %{http_code}")
-    dns, tcp, status = reply.stdout.split()
-    require(reply.returncode in {7, 28} and float(dns) > 0 and float(tcp) == 0 and status == "000")
+    # AKS enforces authorized IP ranges at its TLS front end: an unlisted client may open TCP,
+    # but the handshake is reset (curl 35, or 56 on some builds). DNS must finish and no TLS
+    # session may form. --insecure only skips the CA check, so a listed client would complete
+    # the handshake and get an HTTP status (401): any status, or a completed handshake, fails.
+    reply = curl(f"https://{host}/readyz", "%{time_namelookup} %{time_appconnect} %{http_code}", insecure=True)
+    dns, tls, status = reply.stdout.split()
+    require(reply.returncode in {7, 28, 35, 56} and float(dns) > 0 and float(tls) == 0 and status == "000")
 
 
 def no_exemption_write():

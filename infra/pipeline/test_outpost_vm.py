@@ -440,7 +440,8 @@ class EvidenceTests(unittest.TestCase):
             tool(d, "az", FAKE_EVIDENCE_AZ)
             tool(d, "curl", f"""#!/bin/sh
 case "$*" in
-    *azmk8s.io*) printf '%s' '{api_status}'; exit {api_exit} ;;
+    *--insecure*time_appconnect*azmk8s.io*) printf '%s' '{api_status}'; exit {api_exit} ;;
+    *azmk8s.io*) exit 99 ;;
     *) printf '%s' '{http}' ;;
 esac
 """)
@@ -526,10 +527,16 @@ esac
         self.assertEqual(len([row for row in resp.stdout.splitlines() if row.endswith(("PASS |", "FAIL |"))]), 10)
         self.assertIn("PASS external runner", resp.stdout)
 
-    def test_negative_probe_requires_dns_without_tcp(self):
+    def test_negative_probe_requires_dns_without_a_tls_session(self):
         _, responses = evidence_fixtures()
-        for rc, fields in [(6, "0 0 000"), (28, "0 0 000"), (28, "0.1 0.2 000"), (0, "0.1 0.2 403")]:
-            with self.subTest(rc=rc, fields=fields):
+        # 8 Dec 2026 live: an unlisted source opens TCP and AKS resets the TLS handshake (curl -k exit 35).
+        for rc in (7, 28, 35, 56):
+            with self.subTest(passes=rc):
+                self.assertEqual(self.evidence(responses, api_exit=rc, api_status="0.05 0 000").returncode, 0)
+        # A listed client completes the handshake and gets HTTP 401; any session or status fails.
+        for rc, fields in [(6, "0 0 000"), (35, "0 0 000"), (35, "0.1 0.3 000"), (0, "0.1 0.2 401"),
+                           (0, "0.1 0.2 403"), (60, "0.1 0 000"), (52, "0.1 0.2 000")]:
+            with self.subTest(fails=(rc, fields)):
                 self.assertEqual(self.evidence(responses, api_exit=rc, api_status=fields).returncode, 19)
 
     def test_nat_and_exemption_privileges(self):
