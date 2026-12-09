@@ -7,7 +7,7 @@ on:
         description: Probe API list and exec, install the platform, revoke the web identity's cluster-admin (Outpost), or roll out and prove the reader
         type: choice
         required: true
-        options: [setup, api-probe, outpost, reader]
+        options: [setup, api-probe, outpost, reader, sa-check]
 permissions: {}
 concurrency:
   group: outpost-infra
@@ -34,8 +34,11 @@ jobs:
       - name: Probe Run Command list and exec after changing API access
         if: inputs.mode == 'api-probe'
         run: python3 ops/release/cluster.py api-probe
+      - name: Prove the web service account is denied cluster-scope access (read-only)
+        if: inputs.mode == 'sa-check'
+        run: python3 ops/release/cluster.py sa-check
       - name: Verify power state, identity and Kubernetes permissions
-        if: inputs.mode != 'api-probe'
+        if: inputs.mode != 'api-probe' && inputs.mode != 'sa-check'
         run: python3 ops/release/cluster.py gate
       - name: Apply the reviewed platform resources
         if: inputs.mode == 'setup'

@@ -365,6 +365,34 @@ else: sys.exit(1)
             self.assertEqual(fixed.call_args.args[2], ['auth.txt', 'auth.sh', 'api-probe.sh'])
 
 
+    def test_sa_check_requires_every_review_cleanly_denied(self):
+        kubectl = self.path / 'kubectl'
+        kubectl.write_text('#!/bin/sh\n'
+                           'body=$(cat)\n'
+                           'case "$body" in *system:serviceaccount:wiz-web:web*) ;; *) exit 1 ;; esac\n'
+                           '[ "$FAIL" = request ] && exit 1\n'
+                           'case "$body" in *"$ALLOW"*) [ -n "$ALLOW" ] && { printf "true||"; exit 0; } ;; esac\n'
+                           '[ "$FAIL" = error ] && { printf "false|webhook timeout|"; exit 0; }\n'
+                           'printf "false||"\n')
+        kubectl.chmod(0o700)
+        for fail, allow, code in (('', '', 0), ('request', '', 121), ('error', '', 122),
+                                  ('', '"resource":"nodes"', 122), ('', '"resource":"secrets"', 122),
+                                  ('', '"name":"panel-marker"', 122), ('', '"resource":"clusterrolebindings"', 122),
+                                  ('', '"resource":"*"', 122)):
+            with self.subTest(fail=fail, allow=allow):
+                reply = subprocess.run(['bash', cluster.SCRIPTS / 'sa-check.sh'], cwd=self.path, capture_output=True, text=True,
+                                       env=dict(os.environ, PATH=f"{self.path}:{os.environ['PATH']}", FAIL=fail, ALLOW=allow))
+                self.assertEqual(reply.returncode, code)
+                if code == 0:
+                    self.assertEqual(reply.stdout.strip(), 'web service account denied: list nodes, list secrets, '
+                                     'get panel-marker, create cluster role bindings, all verbs')
+        with patch.object(cluster, 'arm', return_value=SUB), patch.dict(os.environ, ARM_CLIENT_ID=SUB), \
+                patch.object(cluster, 'fixed') as fixed:
+            cluster.sa_check(self.path)
+            fixed.assert_called_once()
+            self.assertEqual(fixed.call_args.args[2], ['auth.txt', 'auth.sh', 'sa-check.sh'])
+            self.assertTrue(fixed.call_args.kwargs['principal_gate'])
+
 class ScanOutput(unittest.TestCase):
     """Checkov 3.4.10 output shapes, captured 8 Dec by running the pinned image on k8s/platform/network.yaml."""
     # Verbatim: a NetworkPolicy-only input has no Kubernetes checks, so Checkov prints counters only.
