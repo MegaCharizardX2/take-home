@@ -384,13 +384,15 @@ else: sys.exit(1)
                                        env=dict(os.environ, PATH=f"{self.path}:{os.environ['PATH']}", FAIL=fail, ALLOW=allow))
                 self.assertEqual(reply.returncode, code)
                 if code == 0:
-                    self.assertEqual(reply.stdout.strip(), 'web service account denied: list nodes, list secrets, '
+                    proof = reply.stdout.strip()
+                    self.assertEqual(proof, 'web service account denied: list nodes, list secrets, '
                                      'get panel-marker, create cluster role bindings, all verbs')
         with patch.object(cluster, 'arm', return_value=SUB), patch.dict(os.environ, ARM_CLIENT_ID=SUB), \
                 patch.object(cluster, 'fixed') as fixed:
             cluster.sa_check(self.path)
             fixed.assert_called_once()
             self.assertEqual(fixed.call_args.args[2], ['auth.txt', 'auth.sh', 'sa-check.sh'])
+            self.assertEqual(fixed.call_args.args[3], proof)  # what the script prints is what the runner requires
             self.assertTrue(fixed.call_args.kwargs['principal_gate'])
 
 class ScanOutput(unittest.TestCase):

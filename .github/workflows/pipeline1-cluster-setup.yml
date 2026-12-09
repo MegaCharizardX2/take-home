@@ -4,7 +4,7 @@ on:
     # checkov:skip=CKV_GHA_7:The infra workflow requires fixed setup, Outpost revocation and post-release reader entry points with separate ownership.
     inputs:
       mode:
-        description: Probe API list and exec, install the platform, revoke the web identity's cluster-admin (Outpost), or roll out and prove the reader
+        description: Probe API list and exec, install the platform, revoke the web identity's cluster-admin (Outpost), or roll out and prove the reader, or prove the web service account is denied (sa-check, read-only)
         type: choice
         required: true
         options: [setup, api-probe, outpost, reader, sa-check]
