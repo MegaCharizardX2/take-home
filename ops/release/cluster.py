@@ -126,6 +126,9 @@ CHECKS = {
     116: 'outpost: token-free web rollout failed',
     117: 'api-probe: kube-system pod list failed or empty',
     118: 'api-probe: web pod exec failed',
+    # sa-check.sh
+    121: 'sa-check: access review request failed',
+    122: 'sa-check: the web service account was not cleanly denied',
     119: 'outpost: an unbound web service account was not cleanly denied before revocation',
     120: 'outpost: server-side dry run of the hardened network policy failed before revocation',
 }
@@ -329,6 +332,17 @@ def secret(work):
         file.unlink(missing_ok=True)
 
 
+def sa_check(work):
+    """Read-only Outpost check (b): the web service account itself is denied cluster-scope access."""
+    principal = checked(arm('identity', 'show', '-g', 'takehome-rg', '-n', 'takehome-id', '--query', 'principalId'), UUID, 'infra principal')
+    write(work / 'auth.txt', f"{principal} {env('ARM_CLIENT_ID', UUID)} infra\n")
+    for name in ('auth.sh', 'sa-check.sh'):
+        copy(SCRIPTS / name, work / name)
+    fixed(work, 'bash auth.sh 2>/dev/null && bash sa-check.sh 2>/dev/null', ['auth.txt', 'auth.sh', 'sa-check.sh'],
+          'web service account denied: list nodes, list secrets, get panel-marker, create cluster role bindings, all verbs',
+          principal_gate=True)
+
+
 def api_probe(work):
     principal = checked(arm('identity', 'show', '-g', 'takehome-rg', '-n', 'takehome-id', '--query', 'principalId'), UUID, 'infra principal')
     write(work / 'auth.txt', f"{principal} {env('ARM_CLIENT_ID', UUID)} infra\n")
@@ -516,7 +530,7 @@ def main():
     work = Path(os.environ['RUNNER_TEMP']) / 'outpost-cluster'
     work.mkdir(exist_ok=True, mode=0o700)
     actions = {'gate': lambda w: gate(w, 'infra'), 'release-gate': lambda w: gate(w, 'release'),
-               'api-probe': api_probe, 'setup': setup, 'secret': secret, 'traefik': traefik, 'reader': reader, 'outpost': outpost,
+               'api-probe': api_probe, 'sa-check': sa_check, 'setup': setup, 'secret': secret, 'traefik': traefik, 'reader': reader, 'outpost': outpost,
                'render': render, 'deploy': deploy,
                'verify': verify, 'public-route': public_route}
     actions[sys.argv[1]](work)
