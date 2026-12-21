@@ -1,0 +1,12 @@
+# Used only for the scan of the pinned Traefik controller image (ops/release/cluster.py).
+# Remove the entry as soon as an official Traefik image ships busybox 1.38.0-r12 or later.
+vulnerabilities:
+  - id: CVE-2026-124747
+    purls:
+      - pkg:apk/alpine/busybox
+      - pkg:apk/alpine/busybox-binsh
+      - pkg:apk/alpine/ssl_client
+    statement: >-
+      Heap overflow in busybox wget when it resumes an FTP download. The controller never runs wget. It runs
+      as non-root with a read-only root filesystem and no capabilities, and its egress policy allows no FTP port.
+      The newest official 3.7 and 3.8 images still have the affected package.

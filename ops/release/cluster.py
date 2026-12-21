@@ -301,10 +301,12 @@ def traefik(work):
     write(work / 'values.yaml', substitute(values, 'tasky.invalid', fqdn))
     manifest = run(['helm', 'template', 'traefik', './traefik.tgz', '--namespace', 'traefik', '--kube-version',
                     '1.36.5', '--skip-crds', '--values', 'values.yaml'], cwd=work).decode()
-    trusted_image = 'docker.io/library/traefik@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17'
+    trusted_image = 'docker.io/library/traefik@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09'
     require(re.findall(r'^\s*image:\s*(\S+)\s*$', manifest, re.MULTILINE) == [trusted_image], 'Unexpected controller image')
-    run(['docker', 'run', '--rm', TRIVY, 'image', '--image-src', 'remote', '--platform', 'linux/amd64',
-         '--severity', 'UNKNOWN,HIGH,CRITICAL', '--exit-code', '1', '--format', 'json', trusted_image], timeout=420)
+    exceptions = ROOT / 'policy/traefik-image.trivyignore.yaml'
+    run(['docker', 'run', '--rm', '-v', f'{exceptions}:/exceptions.yaml:ro', TRIVY, 'image', '--image-src', 'remote',
+         '--platform', 'linux/amd64', '--severity', 'UNKNOWN,HIGH,CRITICAL', '--ignorefile', '/exceptions.yaml',
+         '--exit-code', '1', '--format', 'json', trusted_image], timeout=420)
     write(work / 'controller.yaml', manifest)
     scan(work, {'controller.yaml': work / 'controller.yaml', 'platform/network.yaml': ROOT / 'k8s/platform/network.yaml'}, ['docker.io'])
     address = ipaddress.IPv4Address(arm('network', 'public-ip', 'show', '-g', 'takehome-rg', '-n', 'pip-ingress', '--query', 'ipAddress'))
