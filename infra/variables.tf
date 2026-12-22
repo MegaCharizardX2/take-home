@@ -20,8 +20,8 @@ variable "alert_email" {
 
 variable "daily_quota_gb" {
   type        = number
-  default     = 0.5
-  description = "Daily Log Analytics ingestion cap in GB. Use 2 for evidence days."
+  default     = 2
+  description = "Daily Log Analytics ingestion cap in GB. AKS admin audit events alone use about 1 GB a day while the cluster runs."
   validation {
     condition     = var.daily_quota_gb >= 0.5
     error_message = "The daily workspace cap must be at least 0.5 GB."
