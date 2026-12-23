@@ -8,7 +8,7 @@ RUN go build -trimpath -ldflags="-s -w" -o /out/tasky . \
  && go build -trimpath -ldflags="-s -w" -o /out/check-panel-marker-access ./cmd/check-panel-marker-access \
  && go build -trimpath -ldflags="-s -w" -o /out/backup-reader ./cmd/backup-reader
 
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS release
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS release
 # Alpine 3.24.4 is still the newest base, but its busybox and OpenSSL packages
 # carry HIGH CVEs (CVE-2026-140044, CVE-2026-107494, CVE-2026-124709,
 # CVE-2026-120666). Pull the fixed builds; the minimum versions make the build
